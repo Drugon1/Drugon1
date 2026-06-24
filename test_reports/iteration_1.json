@@ -1,0 +1,59 @@
+{
+  "summary": "Comprehensive frontend test of the RPG Chores Expo/React Native web app. 18/19 critical scenarios passing. ONE critical UX bug found: PinPad does NOT reset its internal pin state after a wrong PIN submission, locking the user out of retrying the correct PIN until they manually press delete 4 times. All other flows verified: onboarding (avatar+name+CTA), kid dashboard (level/xp/coin display), quest completion with double-tap prevention, level-up modal+confetti, tab navigation, shop buy + claimed section, profile, parent PIN error path, parent dashboard add/edit/delete for quests & rewards, reset quests, Mark Given on claims, exit to profile, re-entry requires PIN, and in-session reload persistence (xp/coins/completedAt restored from AsyncStorage/localStorage).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "PinPad",
+        "issue": "Local `pin` state is never cleared after a wrong-PIN submission. The handler at handleKey() short-circuits when `p.length >= 4` (line 25 of /app/frontend/src/components/PinPad.tsx), so once 4 digits have been entered and the wrong PIN is auto-submitted via setTimeout (line 29), the dots remain filled and every subsequent digit press is ignored. User must press the delete key 4 times before they can retry. Reproduction: open Parent Mode -> tap 0,0,0,0 -> see 'Wrong PIN' error -> wait for error to clear -> tap 1,2,3,4 -> nothing happens (still on PIN screen with 4 dots filled). Fix: clear pin state inside the setTimeout submission (e.g., onSubmit(next); setPin('')), OR clear it via useEffect when `errorText` becomes non-null.",
+        "testID": "pin-dots / pin-key-*",
+        "priority": "HIGH"
+      },
+      {
+        "component": "profile.tsx + (tabs) navigator",
+        "issue": "Two elements with data-testid='profile-hero-card' are present in the DOM simultaneously (strict mode violation during automation). Likely caused by Expo Router keeping previous tab screens mounted while navigating. Not a user-visible bug, but testIDs should be unique per visible screen; consider using .first or making testID conditional on focus.",
+        "testID": "profile-hero-card",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Parent PIN",
+        "issues": ["When a wrong PIN is entered, the 4 PIN dots remain filled even after the red error text disappears. This is visually confusing (looks like 4 digits are queued) and is tied to the bug above."]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "shop.tsx",
+        "issue": "Uses deprecated React Native Web prop `pointerEvents` on a <View> (console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents'). Reference: /app/frontend/app/(tabs)/shop.tsx:92 (toast View)."
+      }
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "FIX (HIGH): In /app/frontend/src/components/PinPad.tsx, clear the `pin` state after submission so wrong-PIN retries work without pressing delete. Suggested patch: inside the setTimeout submission callback call `setPin('')` AFTER onSubmit(next); also consider clearing pin when the parent passes a non-null errorText (useEffect dependency on errorText).",
+    "(LOW) Migrate the deprecated `pointerEvents` prop on the shop toast View to `style={{ pointerEvents: 'none' }}` to silence the React Native Web warning. File: /app/frontend/app/(tabs)/shop.tsx around line 92.",
+    "(LOW) Investigate the duplicate `profile-hero-card` testID in the DOM (two tab screens mounted at once). Either make testIDs unique per route or only render when focused."
+  ],
+  "critical_code_review_comments": [
+    "GameContext.tsx is clean, well-typed, and correctly persists via storage abstraction; daily reset on hydrate is handled.",
+    "All testIDs from the spec are present and working.",
+    "Level/XP math is correct: completing all 5 sample quests (110 XP) triggers level-up to LVL 2 with 10 XP carry-over; confirmed in the test (after_complete: LVL 2, 10/200).",
+    "Storage hydration uses a useRef hydrated flag to avoid persisting the initial default state — good.",
+    "Editor modals use KeyboardAvoidingView and reset their local form state on close — good."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "N/A (no backend)",
+    "frontend": "94% (18/19 scenarios pass; PIN-retry bug is the only failing scenario)"
+  },
+  "seed_data_creation": "None. Pre-loaded sample quests/rewards from defaultState() used as-is.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "When validating the PinPad fix, exact reproduction: navigate Profile → Parent Mode → tap 0,0,0,0 → confirm error → WAIT ~3s for error to fade → tap 1,2,3,4 → expected: parent dashboard opens (testID parent-tab-quests visible). Currently it does not — keys are ignored because pin state is still '0000'. Also remember Playwright launches a fresh browser context per session, so localStorage does NOT persist between mcp_browser_automation invocations; persistence must be verified with an in-session page.reload() (as done here).",
+  "rca_of_issue": "PinPad keeps its own `pin` useState. handleKey() returns early if `p.length >= 4`. On reaching length 4 it schedules onSubmit(next) via setTimeout(100) but never resets pin. When the parent (pin.tsx) finds the PIN incorrect, it only sets errorText; the PinPad child has no awareness that submission failed and so retains pin='0000'. Subsequent keypresses are blocked by the length guard. Mitigation: reset pin on submit OR observe errorText via useEffect to clear pin when an error is reported."
+}
