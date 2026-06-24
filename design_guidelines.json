@@ -1,0 +1,137 @@
+{
+  "theme": "LIGHT",
+  "archetype": "6_Vibrant_Play",
+  "platform": "Expo React Native",
+  "styling_rules": {
+    "engine": "React Native StyleSheet ONLY (No Tailwind, No CSS)",
+    "testing_attribute": "Use testID (renders as data-testid on web). Apply to all buttons, links, inputs, and key informational elements using kebab-case.",
+    "layout": "Flexbox-based, minimum touch target size 64px-75px for kids.",
+    "shapes": "Chunky, bento-style cards. borderRadius: 24, borderBottomWidth: 6 for a 3D toy-like appearance."
+  },
+  "typography": {
+    "fontFamily": "System (Fallback to standard sans-serif). Use bold/heavy weights to ensure playful readability.",
+    "h1": { "fontSize": 36, "fontWeight": "900", "color": "#1E293B", "letterSpacing": 0.5 },
+    "h2": { "fontSize": 28, "fontWeight": "800", "color": "#1E293B" },
+    "h3": { "fontSize": 20, "fontWeight": "700", "color": "#1E293B" },
+    "body": { "fontSize": 18, "fontWeight": "600", "color": "#475569" },
+    "caption": { "fontSize": 14, "fontWeight": "800", "color": "#94A3B8", "textTransform": "uppercase" }
+  },
+  "colors": {
+    "background": "#F0F8FF",
+    "surface": "#FFFFFF",
+    "primary": "#FF9F1C",
+    "primaryDark": "#E68910",
+    "secondary": "#FFD166",
+    "success": "#4CAF50",
+    "successDark": "#388E3C",
+    "danger": "#EF4444",
+    "dangerDark": "#B91C1C",
+    "textPrimary": "#1E293B",
+    "textSecondary": "#64748B",
+    "border": "#CBD5E1"
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "xxl": 48
+  },
+  "components": {
+    "Card": {
+      "backgroundColor": "#FFFFFF",
+      "borderRadius": 24,
+      "borderWidth": 2,
+      "borderColor": "#CBD5E1",
+      "borderBottomWidth": 6,
+      "padding": 20,
+      "marginBottom": 16
+    },
+    "ButtonPrimary": {
+      "backgroundColor": "#FF9F1C",
+      "borderRadius": 100,
+      "minHeight": 64,
+      "justifyContent": "center",
+      "alignItems": "center",
+      "borderWidth": 2,
+      "borderColor": "#E68910",
+      "borderBottomWidth": 6,
+      "paddingHorizontal": 24
+    },
+    "ButtonSuccess": {
+      "backgroundColor": "#4CAF50",
+      "borderRadius": 100,
+      "minHeight": 64,
+      "justifyContent": "center",
+      "alignItems": "center",
+      "borderWidth": 2,
+      "borderColor": "#388E3C",
+      "borderBottomWidth": 6
+    },
+    "ProgressBar": {
+      "height": 24,
+      "backgroundColor": "#E2E8F0",
+      "borderRadius": 12,
+      "overflow": "hidden"
+    },
+    "ProgressBarFill": {
+      "backgroundColor": "#4CAF50",
+      "height": "100%",
+      "borderRadius": 12
+    }
+  },
+  "visual_assets": {
+    "avatars": {
+      "strategy": "Use large text components with native Emojis",
+      "knight": "⚔️",
+      "wizard": "🧙‍♂️",
+      "fairy": "🧚‍♀️"
+    },
+    "icons": {
+      "strategy": "Use @expo/vector-icons (Ionicons)",
+      "coins": "star (Sunny Yellow)",
+      "quests": "list-circle",
+      "shop": "cart",
+      "settings": "settings"
+    },
+    "images": [
+      {
+        "url": "https://images.unsplash.com/photo-1632809199725-72a4245e846b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzN8MHwxfHNlYXJjaHwzfHx0cmVhc3VyZSUyMGNoZXN0JTIwZ2FtZSUyMGFzc2V0fGVufDB8fHx8MTc4MjMwMzQ0NXww&ixlib=rb-4.1.0&q=85",
+        "description": "Lit up treasure box for reward shop header"
+      }
+    ]
+  },
+  "screens": {
+    "Onboarding": {
+      "layout": "Centered flexbox, massive emoji selection grid",
+      "elements": ["Title: Choose Your Hero", "3x Emoji Buttons (Wizard, Fairy, Knight)", "Primary CTA: Let's Play!"]
+    },
+    "KidDashboard": {
+      "layout": "Vertical scroll view with fixed bottom tab bar",
+      "header": "Avatar emoji, Level Text, XP Progress Bar, Coin Count (Yellow Star icon)",
+      "content": "List of 'Quest Cards'. Each card has Task Title, Coin Reward, and a big empty checkbox circle.",
+      "interactions": "Pressing a quest triggers scale animation and replaces empty circle with a green Checkmark."
+    },
+    "RewardShop": {
+      "layout": "2-column grid of Reward Cards",
+      "card": "Reward Title, 'Buy for X Coins' Button. Disabled state if insufficient coins."
+    },
+    "ParentMode": {
+      "layout": "Standard mobile list views, clean and functional (less 'chunky' than Kid Mode to differentiate)",
+      "auth": "Simple 4-digit PIN pad overlay (default: 1234)",
+      "tabs": "Manage Quests, Manage Rewards",
+      "actions": "Add/Edit/Delete buttons for quests and rewards"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Initialize Expo React Native project. Ensure the target uses .js files, NOT .tsx.",
+    "Use ONLY React Native components (View, Text, TouchableOpacity, ScrollView, Animated) and StyleSheet API.",
+    "DO NOT use Tailwind CSS or any web-specific CSS framework.",
+    "Store state locally using React Context + AsyncStorage for persistence (MVP scope).",
+    "Create a bottom tab navigator for Kid Mode (Quests, Shop, Profile).",
+    "Parent Mode should be accessible via a hidden button or settings gear in the Profile tab, requiring a PIN.",
+    "For the 'Level Up' modal, use React Native's Modal and Animated API to create a bouncy, exciting alert.",
+    "Apply 'testID' attributes (e.g., testID='quest-card-item') to all interactive elements for automated testing compatibility."
+  ]
+}
