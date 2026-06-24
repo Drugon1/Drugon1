@@ -25,8 +25,11 @@ export const PinPad: React.FC<Props> = ({ title = "Enter Parent PIN", subtitle, 
       if (p.length >= 4) return p;
       const next = p + k;
       if (next.length === 4) {
-        // submit shortly after final key
-        setTimeout(() => onSubmit(next), 100);
+        // submit shortly after final key, then clear so user can retry
+        setTimeout(() => {
+          onSubmit(next);
+          setPin("");
+        }, 100);
       }
       return next;
     });
