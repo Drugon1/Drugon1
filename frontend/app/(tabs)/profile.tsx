@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { StreakBadge } from "@/src/components/StreakBadge";
 import { avatarEmoji, avatarLabel, computeLevel, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
@@ -24,6 +25,11 @@ export default function ProfileScreen() {
           </View>
           <Text style={styles.heroName}>{state.kidName}</Text>
           {state.avatar && <Text style={styles.heroClass}>The {avatarLabel(state.avatar)}</Text>}
+          {state.streakCount > 0 && (
+            <View style={{ marginTop: spacing.sm }}>
+              <StreakBadge count={state.streakCount} />
+            </View>
+          )}
 
           <View style={styles.statsRow}>
             <Stat label="Level" value={String(level)} color={colors.purple} />
@@ -37,6 +43,16 @@ export default function ProfileScreen() {
           <InfoTile emoji="✅" label="Quests done today" value={String(completedToday)} />
           <InfoTile emoji="🎁" label="Rewards claimed" value={String(totalClaimed)} />
         </View>
+
+        <TouchableOpacity
+          style={styles.shareBtn}
+          activeOpacity={0.85}
+          onPress={() => router.push("/share-card")}
+          testID="share-hero-card-button"
+        >
+          <Ionicons name="share-social" size={20} color="#fff" />
+          <Text style={styles.shareBtnText}>Share Hero Card</Text>
+        </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.parentBtn}
@@ -147,5 +163,19 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   parentBtnText: { color: "#fff", fontWeight: "900", fontSize: 18 },
+  shareBtn: {
+    backgroundColor: colors.pink,
+    borderRadius: radii.pill,
+    minHeight: 60,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    borderWidth: 2,
+    borderColor: "#BE185D",
+    borderBottomWidth: 6,
+    marginBottom: spacing.md,
+  },
+  shareBtnText: { color: "#fff", fontWeight: "900", fontSize: 18 },
   tip: { ...typography.body, fontSize: 13, textAlign: "center", marginTop: spacing.md },
 });

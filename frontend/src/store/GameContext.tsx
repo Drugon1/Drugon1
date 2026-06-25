@@ -35,6 +35,8 @@ export interface GameState {
   coins: number;
   parentPin: string;
   lastResetDate: string; // YYYY-MM-DD
+  streakCount: number;
+  lastStreakDate: string | null; // YYYY-MM-DD of last day a quest was completed
   quests: Quest[];
   rewards: Reward[];
   claimed: ClaimedReward[];
@@ -44,6 +46,12 @@ const STORAGE_KEY = "rpg_chores_state_v1";
 
 const today = (): string => {
   const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const yesterday = (): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
@@ -57,6 +65,8 @@ const defaultState = (): GameState => ({
   coins: 0,
   parentPin: "1234",
   lastResetDate: today(),
+  streakCount: 0,
+  lastStreakDate: null,
   quests: [
     { id: newId(), title: "Make your bed", xp: 20, coins: 10, completedAt: null },
     { id: newId(), title: "Brush your teeth", xp: 15, coins: 5, completedAt: null },
@@ -123,6 +133,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (raw) {
         try {
           const parsed = JSON.parse(raw) as GameState;
+          // Backward-compat defaults for fields added later
+          if (parsed.streakCount == null) parsed.streakCount = 0;
+          if (parsed.lastStreakDate === undefined) parsed.lastStreakDate = null;
           // Daily reset check
           if (parsed.lastResetDate !== today()) {
             parsed.quests = parsed.quests.map((q) => ({ ...q, completedAt: null }));
@@ -158,10 +171,26 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const newXp = s.xp + q.xp;
         const newLevel = computeLevel(newXp).level;
         result = { leveledUp: newLevel > prevLevel, newLevel };
+
+        // Streak update: if this is the first quest completed today, bump or reset streak
+        const t = today();
+        let streakCount = s.streakCount;
+        let lastStreakDate = s.lastStreakDate;
+        if (lastStreakDate !== t) {
+          if (lastStreakDate === yesterday()) {
+            streakCount = streakCount + 1;
+          } else {
+            streakCount = 1;
+          }
+          lastStreakDate = t;
+        }
+
         return {
           ...s,
           xp: newXp,
           coins: s.coins + q.coins,
+          streakCount,
+          lastStreakDate,
           quests: s.quests.map((x) => (x.id === questId ? { ...x, completedAt: new Date().toISOString() } : x)),
         };
       });

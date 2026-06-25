@@ -1,0 +1,48 @@
+{
+  "summary": "Frontend-only testing of streak + Share Hero Card features. 7/8 user-listed feature points PASS. CRITICAL FAIL on Capture & Share on web: react-native-view-shot's captureRef throws 'findNodeHandle is not supported on web. Use the ref property on the component instead.' so the PNG is never produced and the visible status reads 'Couldn\u2019t capture the card. Try again.' No download is triggered. All streak logic (hidden at 0, increment 0\u21921 on first quest, no further increment same-day, full badge on Profile, persistence on reload) works correctly. Navigation to /share-card and back works; hero-card renders with avatar, name, class ('The Wise Wizard'), 3 stat boxes (LEVEL/COINS/STREAK), XP row + progress fill, and footer. Share button is positioned above Parent Mode button on Profile. Existing onboarding + quest + level/coins flow still works.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "share-card.tsx Capture & Share",
+        "issue": "captureRef(cardRef, { result: 'data-uri' }) throws on web: 'findNodeHandle is not supported on web. Use the ref property on the component instead.' The catch block sets status to 'Couldn\u2019t capture the card. Try again.' so neither Web Share nor PNG fallback download is triggered. Reference: /app/frontend/app/share-card.tsx:30",
+        "testID": "capture-share-button",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Share Hero Card capture on web",
+        "issue": "react-native-view-shot on react-native-web requires either passing a DOM node (cardRef.current as HTMLElement) to a web-compatible capture (e.g., html-to-image / html2canvas) or guarding Platform.OS==='web' to use a different capture path. Currently the imported captureRef from 'react-native-view-shot' invokes findNodeHandle which is unsupported on web, so the download fallback path is unreachable.",
+        "affected_testIDs": ["capture-share-button", "share-status"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {
+        "component": "react-native-view-shot (web)",
+        "issue": "captureRef is not web-compatible; throws 'findNodeHandle is not supported on web'. Web preview must use a DOM-based capture (e.g., html-to-image, html2canvas, or modern-screenshot) and gate native captureRef behind Platform.OS !== 'web'. Reference: /app/frontend/app/share-card.tsx:30"
+      },
+      {
+        "component": "props.pointerEvents (react-native-web)",
+        "issue": "Console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' emitted on every screen render. Likely from a third-party library (reanimated/safe-area). Non-blocking but should be silenced or upgraded. Reference: app boot warnings."
+      }
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_2.json"],
+  "action_items": [
+    "FIX share-card capture on web: replace react-native-view-shot's captureRef on web with a DOM-based screenshot library (e.g., `html-to-image` toPng on cardRef.current as HTMLElement) inside the Platform.OS==='web' branch. Keep captureRef for native.",
+    "After the fix, retest: clicking capture-share-button should set status to 'Downloaded! Saved to your device.' and trigger a PNG download event (verified by Playwright page.on('download'))."
+  ],
+  "critical_code_review_comments": [
+    "share-card.tsx:30 uses captureRef(cardRef, ...) on web which is incompatible with react-native-web. Wrap with Platform.OS check or use a web fallback before attempting the native API.",
+    "StreakBadge label concatenates as '1day' textually (flex gap handles visual spacing). Acceptable for screen reading, but consider Text wrapping with explicit space for clarity in accessibility tools."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "87% (7/8 listed feature checks pass; Capture & Share on web fails)"},
+  "seed_data_creation": "None. Used onboarding flow with kidName 'Aria' + Wise Wizard to start fresh state in browser IndexedDB (AsyncStorage web shim).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "App uses AsyncStorage (web shim = IndexedDB), not localStorage \u2014 cannot seed state directly via localStorage; must walk through onboarding. Tab navigation: use page.get_by_text('Quests'/'Shop'/'Profile', exact=True).first.click(). Streak/share/profile flows are stable; only blocker is the captureRef web incompatibility in /app/frontend/app/share-card.tsx.",
+  "rca_of_issue": "Root cause: react-native-view-shot's captureRef internally calls React Native's findNodeHandle on the provided ref. On react-native-web, findNodeHandle is not implemented (it warns 'findNodeHandle is not supported on web. Use the ref property on the component instead.'). The promise rejects and the catch block in handleShare displays 'Couldn\u2019t capture the card. Try again.' Reproduction: open /share-card on web, tap Capture & Share \u2192 console warning + red status. Mitigation: in handleShare, for Platform.OS==='web', skip captureRef and use a DOM-based snapshot (e.g., `import { toPng } from 'html-to-image'; const dataUri = await toPng(cardRef.current as unknown as HTMLElement);`) then continue with the existing blob/share/download fallback path."
+}

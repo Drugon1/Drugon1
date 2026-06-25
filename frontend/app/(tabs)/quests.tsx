@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, w
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LevelUpModal } from "@/src/components/LevelUpModal";
+import { StreakBadge } from "@/src/components/StreakBadge";
 import { Quest, avatarEmoji, computeLevel, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
@@ -51,6 +52,7 @@ export default function QuestsScreen() {
                   <Ionicons name="star" size={16} color={colors.primaryDark} />
                   <Text style={styles.coinPillText}>{state.coins}</Text>
                 </View>
+                <StreakBadge count={state.streakCount} compact />
               </View>
             </View>
           </View>
