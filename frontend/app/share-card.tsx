@@ -4,9 +4,7 @@ import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { captureRef } from "react-native-view-shot";
-import { SafeAreaView } from "react-native-safe-area-context";
-
-import { StreakBadge } from "@/src/components/StreakBadge";
+import { SafeAreaView } from "react-native-safe-area-context";import { StreakBadge } from "@/src/components/StreakBadge";
 import { avatarEmoji, avatarLabel, computeLevel, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
@@ -26,13 +24,17 @@ export default function ShareCardScreen() {
     setStatus(null);
     try {
       if (Platform.OS === "web") {
-        // On web: capture as data URI, convert to blob, share/download
-        const dataUri = await captureRef(cardRef, {
-          format: "png",
-          quality: 1,
-          result: "data-uri",
+        // On web: use html2canvas directly against the underlying DOM node
+        // (react-native-view-shot's captureRef relies on findNodeHandle which isn't
+        // supported on web).
+        const node = cardRef.current as unknown as HTMLElement | null;
+        if (!node) throw new Error("Card ref missing");
+        // Dynamic import to avoid pulling html2canvas into the native bundle
+        const html2canvas = (await import("html2canvas")).default;
+        const canvas = await html2canvas(node, { backgroundColor: null, scale: 2, useCORS: true });
+        const blob: Blob = await new Promise((resolve, reject) => {
+          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png");
         });
-        const blob = await (await fetch(dataUri)).blob();
         const filename = `${state.kidName.replace(/\s+/g, "-").toLowerCase() || "hero"}-card.png`;
         const file = new File([blob], filename, { type: "image/png" });
 
