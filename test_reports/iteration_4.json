@@ -1,0 +1,29 @@
+{
+  "summary": "Frontend-only bug-fix verification for the 'approveQuest is not a function' crash in Parent Mode > Approvals tab. Verified end-to-end on Expo web preview. Bug FIXED: tapping Approve and Reject no longer throw any pageerror; approveQuest/rejectQuest are now correctly exposed via GameContext (lines 463-465 value, 486-488 deps in /app/frontend/src/store/GameContext.tsx). End-to-end approval awarded +20 XP and +10 coins (Make your bed) — confirmed via Profile screen showing 20/100 XP, 10 coins, 1 DAY streak. Submission flow keeps XP unchanged. Approval list groups by kid name (Aria) and removes the row after approve/reject. Minor type-safety gap detected: KidProfile interface is missing the questPending field even though it is used at runtime.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "GameContext.KidProfile type", "issue": "KidProfile interface (lines 30-41) is missing 'questPending: Record<string, string>' but newKid/migrate/completeQuest/approveQuest/rejectQuest all read & write kid.questPending. Runtime works because TS is non-strict at JS layer, but the type is wrong. Reference: /app/frontend/src/store/GameContext.tsx:30-41."}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Add 'questPending: Record<string, string>;' to the KidProfile interface in /app/frontend/src/store/GameContext.tsx (between lastStreakDate and questProgress) to keep types accurate. No behavior change.",
+    "Optional: completeQuest return type is hard-coded to 'null' on line 196 of GameContext interface — fine since rewards moved to approval, but consider documenting the deferred-reward design."
+  ],
+  "critical_code_review_comments": [
+    "Fix to value object + deps array of the GameContext useMemo is correct and complete. approveQuest/rejectQuest are both inside value (lines 464-465) and deps (lines 487-488).",
+    "approveQuest correctly guards against double-award (checks kid.questPending[questId] && !kid.questProgress[questId]).",
+    "Streak update logic in approveQuest is sound: increments only when lastStreakDate !== today and handles continuity via yesterday()."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a", "frontend": "100%"},
+  "seed_data_creation": "Used default seed quests. Created kid 'Aria' (knight) for the run; cleared between scenarios via localStorage.clear() + IndexedDB delete.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "AsyncStorage on web uses IndexedDB (NOT localStorage) — do not read kid state from localStorage in evaluate(); rely on UI testIDs (xp-text, level-display, quest-pending-{id}, approve-{kidId}-{questId}). Parent-exit-button returns to (tabs)/profile; sometimes Expo Router transitions leave duplicate tab DOM nodes — use .first / .nth(0). To clear state: localStorage.clear() + delete all indexedDB databases via indexedDB.databases() loop, then reload.",
+  "rca_of_issue": "Original bug RCA: approveQuest and rejectQuest were defined as useCallback but omitted from the value object & dependency array of the GameContext useMemo. Consumers calling useGame().approveQuest received undefined. Fix added both names in both places. Verified via Playwright: no pageerror fired after tapping approve/reject; rewards & streak updated; approval row removed; kid quest card transitions out of pending state after approval/rejection."
+}
