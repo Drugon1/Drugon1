@@ -18,7 +18,7 @@ import { CATEGORIES, categoryById } from "@/src/categories";
 import { AvatarKind, KidProfile, Quest, Reward, avatarEmoji, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
-type Tab = "quests" | "rewards" | "kids" | "claims";
+type Tab = "approvals" | "quests" | "rewards" | "kids" | "claims";
 
 export default function ParentDashboard() {
   const router = useRouter();
@@ -35,8 +35,10 @@ export default function ParentDashboard() {
     addKid,
     removeKid,
     setActiveKid,
+    approveQuest,
+    rejectQuest,
   } = useGame();
-  const [tab, setTab] = useState<Tab>("quests");
+  const [tab, setTab] = useState<Tab>("approvals");
   const [questEdit, setQuestEdit] = useState<Partial<Quest> | null>(null);
   const [rewardEdit, setRewardEdit] = useState<Partial<Reward> | null>(null);
   const [kidEditor, setKidEditor] = useState<boolean>(false);
@@ -44,6 +46,22 @@ export default function ParentDashboard() {
   // Flatten claims across kids
   const allClaims = state.kids.flatMap((k) => k.claimed.map((c) => ({ ...c, kidName: k.name, kidId: k.id })));
   const pendingClaims = allClaims.filter((c) => !c.shown);
+
+  // Flatten pending quests across all kids
+  const pendingQuestsByKid = state.kids
+    .map((k) => ({
+      kid: k,
+      items: Object.entries(k.questPending)
+        .map(([qid, submittedAt]) => {
+          const q = state.quests.find((x) => x.id === qid);
+          if (!q) return null;
+          return { quest: q, submittedAt };
+        })
+        .filter((x): x is { quest: Quest; submittedAt: string } => !!x)
+        .sort((a, b) => a.submittedAt.localeCompare(b.submittedAt)),
+    }))
+    .filter((row) => row.items.length > 0);
+  const totalPending = pendingQuestsByKid.reduce((acc, r) => acc + r.items.length, 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -61,6 +79,12 @@ export default function ParentDashboard() {
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsBar}>
+        <TabButton
+          label={`Approvals${totalPending ? ` (${totalPending})` : ""}`}
+          active={tab === "approvals"}
+          onPress={() => setTab("approvals")}
+          testID="parent-tab-approvals"
+        />
         <TabButton label="Quests" active={tab === "quests"} onPress={() => setTab("quests")} testID="parent-tab-quests" />
         <TabButton label="Rewards" active={tab === "rewards"} onPress={() => setTab("rewards")} testID="parent-tab-rewards" />
         <TabButton
@@ -78,6 +102,69 @@ export default function ParentDashboard() {
       </ScrollView>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {tab === "approvals" && (
+          <View>
+            <Text style={styles.helperText}>
+              Confirm that your child really did the quest, then tap Approve to award XP & coins.
+            </Text>
+            {totalPending === 0 ? (
+              <View style={{ alignItems: "center", padding: spacing.lg }}>
+                <Text style={{ fontSize: 48, marginBottom: spacing.sm }}>🌟</Text>
+                <Text style={styles.emptyText}>No pending quests. Everyone&apos;s caught up!</Text>
+              </View>
+            ) : (
+              pendingQuestsByKid.map((row) => (
+                <View key={row.kid.id} style={styles.approvalKidBlock}>
+                  <View style={styles.approvalKidHead}>
+                    <View style={styles.kidAvatar}>
+                      <Text style={styles.kidAvatarEmoji}>{avatarEmoji(row.kid.avatar)}</Text>
+                    </View>
+                    <Text style={styles.rowTitle}>{row.kid.name}</Text>
+                    <View style={styles.countPill}>
+                      <Text style={styles.countPillText}>{row.items.length}</Text>
+                    </View>
+                  </View>
+                  {row.items.map((it) => {
+                    const cat = categoryById(it.quest.categoryId);
+                    return (
+                      <View
+                        key={it.quest.id}
+                        style={[styles.rowCard, { borderLeftColor: cat.color, borderLeftWidth: 6 }]}
+                        testID={`approval-row-${row.kid.id}-${it.quest.id}`}
+                      >
+                        <View style={[styles.catBadge, { backgroundColor: cat.soft }]}>
+                          <Text style={styles.catBadgeIcon}>{cat.icon}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.rowTitle} numberOfLines={2}>{it.quest.title}</Text>
+                          <Text style={styles.rowMeta}>
+                            +{it.quest.xp} XP · +{it.quest.coins} coins
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.rejectBtn}
+                          onPress={() => rejectQuest(row.kid.id, it.quest.id)}
+                          testID={`reject-${row.kid.id}-${it.quest.id}`}
+                        >
+                          <Ionicons name="close" size={20} color={colors.dangerDark} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.approveBtn}
+                          onPress={() => approveQuest(row.kid.id, it.quest.id)}
+                          testID={`approve-${row.kid.id}-${it.quest.id}`}
+                        >
+                          <Ionicons name="checkmark" size={18} color="#fff" />
+                          <Text style={styles.approveBtnText}>Approve</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
         {tab === "quests" && (
           <View>
             <View style={styles.actionsRow}>
@@ -781,6 +868,45 @@ const styles = StyleSheet.create({
 
   // Modal
   modalBackdrop: { flex: 1, backgroundColor: "rgba(30,41,59,0.5)", justifyContent: "flex-end" },
+
+  // Approvals tab
+  approvalKidBlock: { marginBottom: spacing.lg },
+  approvalKidHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  countPill: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+  },
+  countPillText: { color: "#fff", fontWeight: "900", fontSize: 12 },
+  approveBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: colors.success,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colors.successDark,
+    borderBottomWidth: 4,
+  },
+  approveBtnText: { color: "#fff", fontWeight: "900", fontSize: 13 },
+  rejectBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FEE2E2",
+    borderWidth: 2,
+    borderColor: colors.danger,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   modalSheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,

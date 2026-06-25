@@ -4,23 +4,21 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-nati
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { LevelUpModal } from "@/src/components/LevelUpModal";
 import { StreakBadge } from "@/src/components/StreakBadge";
 import { CATEGORIES, categoryById } from "@/src/categories";
 import { Quest, avatarEmoji, computeLevel, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
-
 const ALL_FILTER = "__all__";
 
 export default function QuestsScreen() {
   const { state, activeKid, completeQuest, setActiveKid } = useGame();
-  const [levelUp, setLevelUp] = useState<{ visible: boolean; level: number }>({ visible: false, level: 1 });
   const [filter, setFilter] = useState<string>(ALL_FILTER);
 
   const xp = activeKid?.xp ?? 0;
   const coins = activeKid?.coins ?? 0;
   const streakCount = activeKid?.streakCount ?? 0;
   const progress = activeKid?.questProgress ?? {};
+  const pending = activeKid?.questPending ?? {};
   const { level, xpInLevel, xpToNext } = computeLevel(xp);
   const progressPct = Math.min(100, (xpInLevel / xpToNext) * 100);
 
@@ -48,7 +46,8 @@ export default function QuestsScreen() {
     if (filter === ALL_FILTER) return state.quests;
     return state.quests.filter((q) => q.categoryId === filter);
   }, [state.quests, filter]);
-  const remainingVisible = visibleQuests.filter((q) => !progress[q.id]).length;
+  const remainingVisible = visibleQuests.filter((q) => !progress[q.id] && !pending[q.id]).length;
+  const pendingVisible = visibleQuests.filter((q) => pending[q.id]).length;
 
   const progressW = useSharedValue(progressPct);
   useEffect(() => {
@@ -57,8 +56,7 @@ export default function QuestsScreen() {
   const progressStyle = useAnimatedStyle(() => ({ width: `${progressW.value}%` }));
 
   const handleComplete = (questId: string) => {
-    const res = completeQuest(questId);
-    if (res?.leveledUp) setLevelUp({ visible: true, level: res.newLevel });
+    completeQuest(questId);
   };
 
   return (
@@ -127,7 +125,11 @@ export default function QuestsScreen() {
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>Today&apos;s Quests</Text>
           <Text style={styles.sectionSub}>
-            {remainingVisible > 0 ? `${remainingVisible} left to conquer` : "All done! 🎉"}
+            {remainingVisible > 0
+              ? `${remainingVisible} left to conquer${pendingVisible > 0 ? ` · ${pendingVisible} awaiting approval` : ""}`
+              : pendingVisible > 0
+              ? `${pendingVisible} awaiting parent approval`
+              : "All done! 🎉"}
           </Text>
         </View>
 
@@ -170,18 +172,18 @@ export default function QuestsScreen() {
           </View>
         ) : (
           visibleQuests.map((q) => (
-            <QuestCard key={q.id} quest={q} done={!!progress[q.id]} onComplete={handleComplete} />
+            <QuestCard
+              key={q.id}
+              quest={q}
+              done={!!progress[q.id]}
+              pending={!!pending[q.id]}
+              onComplete={handleComplete}
+            />
           ))
         )}
 
         <View style={{ height: spacing.xl }} />
       </ScrollView>
-
-      <LevelUpModal
-        visible={levelUp.visible}
-        level={levelUp.level}
-        onClose={() => setLevelUp({ visible: false, level: 1 })}
-      />
     </SafeAreaView>
   );
 }
@@ -189,10 +191,11 @@ export default function QuestsScreen() {
 interface QuestCardProps {
   quest: Quest;
   done: boolean;
+  pending: boolean;
   onComplete: (id: string) => void;
 }
 
-const QuestCard: React.FC<QuestCardProps> = ({ quest, done, onComplete }) => {
+const QuestCard: React.FC<QuestCardProps> = ({ quest, done, pending, onComplete }) => {
   const cat = categoryById(quest.categoryId);
   const scale = useSharedValue(1);
   const checkScale = useSharedValue(done ? 1 : 0);
@@ -205,7 +208,7 @@ const QuestCard: React.FC<QuestCardProps> = ({ quest, done, onComplete }) => {
   const checkStyle = useAnimatedStyle(() => ({ transform: [{ scale: checkScale.value }] }));
 
   const handlePress = () => {
-    if (done) return;
+    if (done || pending) return;
     scale.value = withSequence(withSpring(0.96, { damping: 6 }), withSpring(1.04, { damping: 6 }), withSpring(1));
     setTimeout(() => onComplete(quest.id), 120);
   };
@@ -215,33 +218,56 @@ const QuestCard: React.FC<QuestCardProps> = ({ quest, done, onComplete }) => {
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={handlePress}
-        disabled={done}
-        style={[styles.quest, done && styles.questDone, { borderLeftColor: cat.color, borderLeftWidth: 8 }]}
+        disabled={done || pending}
+        style={[
+          styles.quest,
+          done && styles.questDone,
+          pending && styles.questPending,
+          { borderLeftColor: cat.color, borderLeftWidth: 8 },
+        ]}
         testID={`quest-card-${quest.id}`}
       >
-        <View style={[styles.checkbox, done && styles.checkboxDone]}>
-          <Animated.View style={checkStyle}>
-            <Ionicons name="checkmark" size={28} color="#fff" />
-          </Animated.View>
+        <View
+          style={[
+            styles.checkbox,
+            done && styles.checkboxDone,
+            pending && styles.checkboxPending,
+          ]}
+        >
+          {pending ? (
+            <Text style={styles.hourglass}>⏳</Text>
+          ) : (
+            <Animated.View style={checkStyle}>
+              <Ionicons name="checkmark" size={28} color="#fff" />
+            </Animated.View>
+          )}
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.questTitle, done && styles.questTitleDone]} numberOfLines={2}>
             {quest.title}
           </Text>
-          <View style={styles.rewardRow}>
-            <View style={[styles.catPill, { backgroundColor: cat.soft }]}>
-              <Text style={styles.catIcon}>{cat.icon}</Text>
-              <Text style={[styles.catText, { color: cat.color }]}>{cat.label}</Text>
+          {pending ? (
+            <View style={styles.pendingNoteRow}>
+              <Text style={styles.pendingNote} testID={`quest-pending-${quest.id}`}>
+                Waiting for parent to confirm…
+              </Text>
             </View>
-            <View style={[styles.rewardChip, { backgroundColor: colors.purpleSoft }]}>
-              <Ionicons name="flash" size={14} color={colors.purpleDark} />
-              <Text style={[styles.rewardChipText, { color: colors.purpleDark }]}>+{quest.xp} XP</Text>
+          ) : (
+            <View style={styles.rewardRow}>
+              <View style={[styles.catPill, { backgroundColor: cat.soft }]}>
+                <Text style={styles.catIcon}>{cat.icon}</Text>
+                <Text style={[styles.catText, { color: cat.color }]}>{cat.label}</Text>
+              </View>
+              <View style={[styles.rewardChip, { backgroundColor: colors.purpleSoft }]}>
+                <Ionicons name="flash" size={14} color={colors.purpleDark} />
+                <Text style={[styles.rewardChipText, { color: colors.purpleDark }]}>+{quest.xp} XP</Text>
+              </View>
+              <View style={[styles.rewardChip, { backgroundColor: colors.yellowSoft }]}>
+                <Ionicons name="star" size={14} color={colors.primaryDark} />
+                <Text style={[styles.rewardChipText, { color: colors.primaryDark }]}>+{quest.coins}</Text>
+              </View>
             </View>
-            <View style={[styles.rewardChip, { backgroundColor: colors.yellowSoft }]}>
-              <Ionicons name="star" size={14} color={colors.primaryDark} />
-              <Text style={[styles.rewardChipText, { color: colors.primaryDark }]}>+{quest.coins}</Text>
-            </View>
-          </View>
+          )}
         </View>
       </TouchableOpacity>
     </Animated.View>
@@ -351,6 +377,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   questDone: { backgroundColor: colors.greenSoft, borderColor: colors.success },
+  questPending: { backgroundColor: colors.yellowSoft, borderColor: colors.secondary },
   checkbox: {
     width: 48,
     height: 48,
@@ -362,9 +389,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   checkboxDone: { backgroundColor: colors.success, borderColor: colors.successDark },
+  checkboxPending: { backgroundColor: colors.secondary, borderColor: colors.primaryDark },
+  hourglass: { fontSize: 22 },
   questTitle: { ...typography.h3, marginBottom: 6 },
   questTitleDone: { color: colors.textSecondary, textDecorationLine: "line-through" },
   rewardRow: { flexDirection: "row", gap: spacing.xs, flexWrap: "wrap" },
+  pendingNoteRow: { marginTop: 2 },
+  pendingNote: { fontWeight: "800", fontSize: 13, color: colors.primaryDark },
   catPill: {
     flexDirection: "row",
     alignItems: "center",

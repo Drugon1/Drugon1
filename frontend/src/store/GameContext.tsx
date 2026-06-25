@@ -73,6 +73,7 @@ const newKid = (name: string, avatar: AvatarKind): KidProfile => ({
   coins: 0,
   streakCount: 0,
   lastStreakDate: null,
+  questPending: {},
   questProgress: {},
   claimed: [],
 });
@@ -127,6 +128,7 @@ const migrate = (raw: any): GameState => {
         coins: k.coins ?? 0,
         streakCount: k.streakCount ?? 0,
         lastStreakDate: k.lastStreakDate ?? null,
+        questPending: k.questPending ?? {},
         questProgress: k.questProgress ?? {},
         claimed: Array.isArray(k.claimed) ? k.claimed : [],
       })),
@@ -165,6 +167,7 @@ const migrate = (raw: any): GameState => {
         coins: raw.coins ?? 0,
         streakCount: raw.streakCount ?? 0,
         lastStreakDate: raw.lastStreakDate ?? null,
+        questPending: {},
         questProgress,
         claimed: Array.isArray(raw.claimed) ? raw.claimed : [],
       }
@@ -190,7 +193,9 @@ interface GameContextValue {
   removeKid: (id: string) => void;
   setActiveKid: (id: string) => void;
   // quests
-  completeQuest: (questId: string) => { leveledUp: boolean; newLevel: number } | null;
+  completeQuest: (questId: string) => null;
+  approveQuest: (kidId: string, questId: string) => { leveledUp: boolean; newLevel: number } | null;
+  rejectQuest: (kidId: string, questId: string) => void;
   addQuest: (q: Omit<Quest, "id">) => void;
   updateQuest: (id: string, patch: Partial<Omit<Quest, "id">>) => void;
   deleteQuest: (id: string) => void;
@@ -221,9 +226,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const parsed = JSON.parse(raw);
           const migrated = migrate(parsed);
-          // Daily reset: clear questProgress for all kids
+          // Daily reset: clear questPending + questProgress for all kids
           if (migrated.lastResetDate !== today()) {
-            migrated.kids = migrated.kids.map((k) => ({ ...k, questProgress: {} }));
+            migrated.kids = migrated.kids.map((k) => ({ ...k, questPending: {}, questProgress: {} }));
             migrated.lastResetDate = today();
           }
           setState(migrated);
@@ -271,15 +276,36 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setState((s) => ({ ...s, activeKidId: id }));
   }, []);
 
-  const completeQuest = useCallback(
-    (questId: string): { leveledUp: boolean; newLevel: number } | null => {
+  // Kid submits a quest for parent approval (no rewards yet).
+  const completeQuest = useCallback((questId: string): null => {
+    setState((s) => {
+      const kidIdx = s.kids.findIndex((k) => k.id === (s.activeKidId ?? s.kids[0]?.id));
+      if (kidIdx < 0) return s;
+      const kid = s.kids[kidIdx];
+      // Skip if already pending or approved
+      if (kid.questPending[questId] || kid.questProgress[questId]) return s;
+      const updatedKid: KidProfile = {
+        ...kid,
+        questPending: { ...kid.questPending, [questId]: new Date().toISOString() },
+      };
+      const kids = [...s.kids];
+      kids[kidIdx] = updatedKid;
+      return { ...s, kids };
+    });
+    // Rewards are deferred to parent approval; no level-up info to return here.
+    return null;
+  }, []);
+
+  // Parent approves a pending quest: award XP/coins/streak.
+  const approveQuest = useCallback(
+    (kidId: string, questId: string): { leveledUp: boolean; newLevel: number } | null => {
       let result: { leveledUp: boolean; newLevel: number } | null = null;
       setState((s) => {
-        const kidIdx = s.kids.findIndex((k) => k.id === (s.activeKidId ?? s.kids[0]?.id));
+        const kidIdx = s.kids.findIndex((k) => k.id === kidId);
         if (kidIdx < 0) return s;
         const kid = s.kids[kidIdx];
         const q = s.quests.find((x) => x.id === questId);
-        if (!q || kid.questProgress[questId]) return s;
+        if (!q || !kid.questPending[questId] || kid.questProgress[questId]) return s;
 
         const prevLevel = computeLevel(kid.xp).level;
         const newXp = kid.xp + q.xp;
@@ -295,12 +321,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           lastStreakDate = t;
         }
 
+        const nextPending = { ...kid.questPending };
+        delete nextPending[questId];
+
         const updatedKid: KidProfile = {
           ...kid,
           xp: newXp,
           coins: kid.coins + q.coins,
           streakCount,
           lastStreakDate,
+          questPending: nextPending,
           questProgress: { ...kid.questProgress, [questId]: new Date().toISOString() },
         };
         const kids = [...s.kids];
@@ -311,6 +341,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     []
   );
+
+  // Parent rejects a pending quest: return to idle (kid can try again).
+  const rejectQuest = useCallback((kidId: string, questId: string) => {
+    setState((s) => {
+      const kidIdx = s.kids.findIndex((k) => k.id === kidId);
+      if (kidIdx < 0) return s;
+      const kid = s.kids[kidIdx];
+      if (!kid.questPending[questId]) return s;
+      const nextPending = { ...kid.questPending };
+      delete nextPending[questId];
+      const updatedKid: KidProfile = { ...kid, questPending: nextPending };
+      const kids = [...s.kids];
+      kids[kidIdx] = updatedKid;
+      return { ...s, kids };
+    });
+  }, []);
 
   const addQuest = useCallback((q: Omit<Quest, "id">) => {
     setState((s) => ({ ...s, quests: [...s.quests, { ...q, id: newId() }] }));
@@ -324,12 +370,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setState((s) => ({
       ...s,
       quests: s.quests.filter((q) => q.id !== id),
-      // Also clear progress references to this quest across all kids
+      // Clear references to this quest in both pending & progress across all kids
       kids: s.kids.map((k) => {
-        if (!k.questProgress[id]) return k;
-        const next = { ...k.questProgress };
-        delete next[id];
-        return { ...k, questProgress: next };
+        const hasPending = !!k.questPending[id];
+        const hasProgress = !!k.questProgress[id];
+        if (!hasPending && !hasProgress) return k;
+        const nextPending = { ...k.questPending };
+        const nextProgress = { ...k.questProgress };
+        delete nextPending[id];
+        delete nextProgress[id];
+        return { ...k, questPending: nextPending, questProgress: nextProgress };
       }),
     }));
   }, []);
@@ -337,7 +387,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resetQuests = useCallback(() => {
     setState((s) => ({
       ...s,
-      kids: s.kids.map((k) => ({ ...k, questProgress: {} })),
+      kids: s.kids.map((k) => ({ ...k, questPending: {}, questProgress: {} })),
       lastResetDate: today(),
     }));
   }, []);
