@@ -7,8 +7,11 @@ import { ClaimedReward, Reward, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
 export default function ShopScreen() {
-  const { state, buyReward } = useGame();
+  const { state, activeKid, buyReward } = useGame();
   const [toast, setToast] = useState<string | null>(null);
+
+  const coins = activeKid?.coins ?? 0;
+  const claimed = activeKid?.claimed ?? [];
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -16,15 +19,15 @@ export default function ShopScreen() {
   };
 
   const handleBuy = (r: Reward) => {
-    if (state.coins < r.cost) {
-      showToast(`Need ${r.cost - state.coins} more coins!`);
+    if (coins < r.cost) {
+      showToast(`Need ${r.cost - coins} more coins!`);
       return;
     }
     const ok = buyReward(r.id);
     if (ok) showToast(`🎉 Claimed: ${r.title}`);
   };
 
-  const pendingClaims = state.claimed.filter((c) => !c.shown);
+  const pendingClaims = claimed.filter((c) => !c.shown);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -33,10 +36,13 @@ export default function ShopScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.eyebrow}>TREASURE SHOP</Text>
             <Text style={styles.title}>Spend Your Coins</Text>
+            {activeKid && state.kids.length >= 2 && (
+              <Text style={styles.kidHint}>For {activeKid.name}</Text>
+            )}
           </View>
           <View style={styles.coinBadge} testID="shop-coin-balance">
             <Ionicons name="star" size={20} color={colors.primaryDark} />
-            <Text style={styles.coinBadgeText}>{state.coins}</Text>
+            <Text style={styles.coinBadgeText}>{coins}</Text>
           </View>
         </View>
 
@@ -48,7 +54,7 @@ export default function ShopScreen() {
         ) : (
           <View style={styles.grid}>
             {state.rewards.map((r) => {
-              const canAfford = state.coins >= r.cost;
+              const canAfford = coins >= r.cost;
               return (
                 <View key={r.id} style={styles.card} testID={`reward-card-${r.id}`}>
                   <View style={styles.cardIconWrap}>
@@ -97,30 +103,23 @@ export default function ShopScreen() {
   );
 }
 
-const ClaimedCard: React.FC<{ claim: ClaimedReward }> = ({ claim }) => {
-  return (
-    <View style={styles.claimCard}>
-      <Text style={styles.claimEmoji}>🎟️</Text>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.claimTitle}>{claim.title}</Text>
-        <Text style={styles.claimMeta}>Paid {claim.cost} coins</Text>
-      </View>
+const ClaimedCard: React.FC<{ claim: ClaimedReward }> = ({ claim }) => (
+  <View style={styles.claimCard}>
+    <Text style={styles.claimEmoji}>🎟️</Text>
+    <View style={{ flex: 1 }}>
+      <Text style={styles.claimTitle}>{claim.title}</Text>
+      <Text style={styles.claimMeta}>Paid {claim.cost} coins</Text>
     </View>
-  );
-};
+  </View>
+);
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { padding: spacing.lg },
-
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: spacing.lg,
-    gap: spacing.md,
-  },
+  header: { flexDirection: "row", alignItems: "center", marginBottom: spacing.lg, gap: spacing.md },
   eyebrow: { ...typography.caption, color: colors.pink, marginBottom: 4 },
   title: { ...typography.h1 },
+  kidHint: { ...typography.body, fontSize: 13, color: colors.purpleDark, marginTop: 2 },
   coinBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -134,13 +133,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 4,
   },
   coinBadgeText: { fontWeight: "900", fontSize: 18, color: colors.primaryDark },
-
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.md,
-    justifyContent: "space-between",
-  },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, justifyContent: "space-between" },
   card: {
     width: "48%",
     backgroundColor: colors.surface,
@@ -163,12 +156,7 @@ const styles = StyleSheet.create({
   },
   cardIcon: { fontSize: 40 },
   cardTitle: { ...typography.h3, textAlign: "center", minHeight: 50, marginBottom: spacing.sm },
-  priceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginBottom: spacing.md,
-  },
+  priceRow: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: spacing.md },
   priceText: { fontSize: 18, fontWeight: "900", color: colors.primaryDark },
   buyBtn: {
     backgroundColor: colors.primary,
@@ -183,12 +171,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 4,
     width: "100%",
   },
-  buyBtnDisabled: {
-    backgroundColor: colors.border,
-    borderColor: colors.textSecondary,
-  },
+  buyBtnDisabled: { backgroundColor: colors.border, borderColor: colors.textSecondary },
   buyBtnText: { color: "#fff", fontWeight: "900", fontSize: 15 },
-
   claimSection: {
     marginTop: spacing.lg,
     backgroundColor: colors.yellowSoft,
@@ -214,11 +198,9 @@ const styles = StyleSheet.create({
   claimEmoji: { fontSize: 32 },
   claimTitle: { ...typography.h3 },
   claimMeta: { ...typography.body, fontSize: 14 },
-
   empty: { alignItems: "center", padding: spacing.xl },
   emptyEmoji: { fontSize: 64, marginBottom: spacing.md },
   emptyText: { ...typography.body, textAlign: "center" },
-
   toast: {
     position: "absolute",
     bottom: 24,

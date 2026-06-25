@@ -1,23 +1,55 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LevelUpModal } from "@/src/components/LevelUpModal";
 import { StreakBadge } from "@/src/components/StreakBadge";
+import { CATEGORIES, categoryById } from "@/src/categories";
 import { Quest, avatarEmoji, computeLevel, useGame } from "@/src/store/GameContext";
 import { colors, radii, spacing, typography } from "@/src/theme";
 
+const ALL_FILTER = "__all__";
+
 export default function QuestsScreen() {
-  const { state, completeQuest } = useGame();
+  const { state, activeKid, completeQuest, setActiveKid } = useGame();
   const [levelUp, setLevelUp] = useState<{ visible: boolean; level: number }>({ visible: false, level: 1 });
+  const [filter, setFilter] = useState<string>(ALL_FILTER);
 
-  const { level, xpInLevel, xpToNext } = computeLevel(state.xp);
+  const xp = activeKid?.xp ?? 0;
+  const coins = activeKid?.coins ?? 0;
+  const streakCount = activeKid?.streakCount ?? 0;
+  const progress = activeKid?.questProgress ?? {};
+  const { level, xpInLevel, xpToNext } = computeLevel(xp);
   const progressPct = Math.min(100, (xpInLevel / xpToNext) * 100);
-  const remainingQuests = state.quests.filter((q) => !q.completedAt).length;
 
-  // Animated progress bar fill
+  // Available categories (only ones in use)
+  const usedCategoryIds = useMemo(() => {
+    const set = new Set<string>();
+    state.quests.forEach((q) => set.add(q.categoryId));
+    return set;
+  }, [state.quests]);
+  const filterChips = useMemo(
+    () => [
+      { id: ALL_FILTER, label: "All", icon: "✨", color: colors.purple, soft: colors.purpleSoft },
+      ...CATEGORIES.filter((c) => usedCategoryIds.has(c.id)).map((c) => ({
+        id: c.id,
+        label: c.label,
+        icon: c.icon,
+        color: c.color,
+        soft: c.soft,
+      })),
+    ],
+    [usedCategoryIds]
+  );
+
+  const visibleQuests = useMemo(() => {
+    if (filter === ALL_FILTER) return state.quests;
+    return state.quests.filter((q) => q.categoryId === filter);
+  }, [state.quests, filter]);
+  const remainingVisible = visibleQuests.filter((q) => !progress[q.id]).length;
+
   const progressW = useSharedValue(progressPct);
   useEffect(() => {
     progressW.value = withTiming(progressPct, { duration: 600 });
@@ -26,22 +58,45 @@ export default function QuestsScreen() {
 
   const handleComplete = (questId: string) => {
     const res = completeQuest(questId);
-    if (res?.leveledUp) {
-      setLevelUp({ visible: true, level: res.newLevel });
-    }
+    if (res?.leveledUp) setLevelUp({ visible: true, level: res.newLevel });
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Kid switcher (only when 2+ kids) */}
+        {state.kids.length >= 2 && (
+          <View style={styles.kidSwitcher} testID="kid-switcher">
+            {state.kids.map((k) => {
+              const active = k.id === activeKid?.id;
+              return (
+                <TouchableOpacity
+                  key={k.id}
+                  onPress={() => setActiveKid(k.id)}
+                  activeOpacity={0.8}
+                  style={[styles.kidChip, active && styles.kidChipActive]}
+                  testID={`kid-chip-${k.id}`}
+                >
+                  <Text style={styles.kidChipEmoji}>{avatarEmoji(k.avatar)}</Text>
+                  <Text style={[styles.kidChipName, active && styles.kidChipNameActive]} numberOfLines={1}>
+                    {k.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
         {/* Dashboard Header */}
         <View style={styles.header} testID="kid-dashboard-header">
           <View style={styles.heroRow}>
             <View style={styles.avatarBubble}>
-              <Text style={styles.avatarEmoji}>{avatarEmoji(state.avatar)}</Text>
+              <Text style={styles.avatarEmoji}>{avatarEmoji(activeKid?.avatar)}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.greeting}>Hi, {state.kidName}!</Text>
+              <Text style={styles.greeting} numberOfLines={1}>
+                Hi, {activeKid?.name ?? "Hero"}!
+              </Text>
               <View style={styles.levelRow}>
                 <View style={styles.levelPill}>
                   <Text style={styles.levelPillText} testID="level-display">
@@ -50,9 +105,9 @@ export default function QuestsScreen() {
                 </View>
                 <View style={styles.coinPill} testID="coin-display">
                   <Ionicons name="star" size={16} color={colors.primaryDark} />
-                  <Text style={styles.coinPillText}>{state.coins}</Text>
+                  <Text style={styles.coinPillText}>{coins}</Text>
                 </View>
-                <StreakBadge count={state.streakCount} compact />
+                <StreakBadge count={streakCount} compact />
               </View>
             </View>
           </View>
@@ -68,21 +123,55 @@ export default function QuestsScreen() {
           </View>
         </View>
 
-        {/* Quest List */}
+        {/* Section title */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>Today&apos;s Quests</Text>
           <Text style={styles.sectionSub}>
-            {remainingQuests > 0 ? `${remainingQuests} left to conquer` : "All done! 🎉"}
+            {remainingVisible > 0 ? `${remainingVisible} left to conquer` : "All done! 🎉"}
           </Text>
         </View>
 
-        {state.quests.length === 0 ? (
+        {/* Category filter row */}
+        {filterChips.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+            style={styles.filterScroll}
+          >
+            {filterChips.map((c) => {
+              const active = c.id === filter;
+              return (
+                <TouchableOpacity
+                  key={c.id}
+                  onPress={() => setFilter(c.id)}
+                  activeOpacity={0.8}
+                  style={[
+                    styles.filterChip,
+                    { backgroundColor: active ? c.color : c.soft, borderColor: c.color },
+                  ]}
+                  testID={`filter-chip-${c.id}`}
+                >
+                  <Text style={styles.filterChipIcon}>{c.icon}</Text>
+                  <Text style={[styles.filterChipText, { color: active ? "#fff" : c.color }]}>{c.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {/* Quest List */}
+        {visibleQuests.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyEmoji}>📜</Text>
-            <Text style={styles.emptyText}>No quests yet. Ask a grown-up to add some!</Text>
+            <Text style={styles.emptyText}>
+              {filter === ALL_FILTER ? "No quests yet. Ask a grown-up to add some!" : "No quests in this category."}
+            </Text>
           </View>
         ) : (
-          state.quests.map((q) => <QuestCard key={q.id} quest={q} onComplete={handleComplete} />)
+          visibleQuests.map((q) => (
+            <QuestCard key={q.id} quest={q} done={!!progress[q.id]} onComplete={handleComplete} />
+          ))
         )}
 
         <View style={{ height: spacing.xl }} />
@@ -99,11 +188,12 @@ export default function QuestsScreen() {
 
 interface QuestCardProps {
   quest: Quest;
+  done: boolean;
   onComplete: (id: string) => void;
 }
 
-const QuestCard: React.FC<QuestCardProps> = ({ quest, onComplete }) => {
-  const done = !!quest.completedAt;
+const QuestCard: React.FC<QuestCardProps> = ({ quest, done, onComplete }) => {
+  const cat = categoryById(quest.categoryId);
   const scale = useSharedValue(1);
   const checkScale = useSharedValue(done ? 1 : 0);
 
@@ -126,7 +216,7 @@ const QuestCard: React.FC<QuestCardProps> = ({ quest, onComplete }) => {
         activeOpacity={0.85}
         onPress={handlePress}
         disabled={done}
-        style={[styles.quest, done && styles.questDone]}
+        style={[styles.quest, done && styles.questDone, { borderLeftColor: cat.color, borderLeftWidth: 8 }]}
         testID={`quest-card-${quest.id}`}
       >
         <View style={[styles.checkbox, done && styles.checkboxDone]}>
@@ -139,6 +229,10 @@ const QuestCard: React.FC<QuestCardProps> = ({ quest, onComplete }) => {
             {quest.title}
           </Text>
           <View style={styles.rewardRow}>
+            <View style={[styles.catPill, { backgroundColor: cat.soft }]}>
+              <Text style={styles.catIcon}>{cat.icon}</Text>
+              <Text style={[styles.catText, { color: cat.color }]}>{cat.label}</Text>
+            </View>
             <View style={[styles.rewardChip, { backgroundColor: colors.purpleSoft }]}>
               <Ionicons name="flash" size={14} color={colors.purpleDark} />
               <Text style={[styles.rewardChipText, { color: colors.purpleDark }]}>+{quest.xp} XP</Text>
@@ -157,6 +251,23 @@ const QuestCard: React.FC<QuestCardProps> = ({ quest, onComplete }) => {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { padding: spacing.lg },
+
+  kidSwitcher: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md, flexWrap: "wrap" },
+  kidChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.border,
+  },
+  kidChipActive: { backgroundColor: colors.purple, borderColor: colors.purpleDark },
+  kidChipEmoji: { fontSize: 18 },
+  kidChipName: { fontWeight: "800", color: colors.textPrimary, fontSize: 13, maxWidth: 100 },
+  kidChipNameActive: { color: "#fff" },
 
   header: {
     backgroundColor: colors.surface,
@@ -180,7 +291,7 @@ const styles = StyleSheet.create({
   },
   avatarEmoji: { fontSize: 44 },
   greeting: { ...typography.h2 },
-  levelRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs },
+  levelRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs, flexWrap: "wrap" },
   levelPill: {
     backgroundColor: colors.purple,
     paddingHorizontal: spacing.md,
@@ -203,23 +314,29 @@ const styles = StyleSheet.create({
 
   xpRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
   xpLabel: { ...typography.caption, color: colors.purpleDark, width: 28 },
-  progressTrack: {
-    flex: 1,
-    height: 18,
-    backgroundColor: colors.trackBg,
-    borderRadius: 9,
-    overflow: "hidden",
-  },
-  progressFill: {
-    height: "100%",
-    backgroundColor: colors.success,
-    borderRadius: 9,
-  },
+  progressTrack: { flex: 1, height: 18, backgroundColor: colors.trackBg, borderRadius: 9, overflow: "hidden" },
+  progressFill: { height: "100%", backgroundColor: colors.success, borderRadius: 9 },
   xpText: { ...typography.caption, color: colors.textPrimary, minWidth: 60, textAlign: "right" },
 
-  sectionHead: { marginBottom: spacing.md },
+  sectionHead: { marginBottom: spacing.sm },
   sectionTitle: { ...typography.h2 },
   sectionSub: { ...typography.body, marginTop: 2 },
+
+  // Filter chip row: horizontal scrollable, chips stay sized (flexShrink:0)
+  filterScroll: { marginBottom: spacing.md, marginHorizontal: -spacing.lg },
+  filterRow: { paddingHorizontal: spacing.lg, gap: spacing.sm, alignItems: "center" },
+  filterChip: {
+    flexShrink: 0,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  filterChipIcon: { fontSize: 14 },
+  filterChipText: { fontWeight: "800", fontSize: 13 },
 
   quest: {
     flexDirection: "row",
@@ -233,10 +350,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
-  questDone: {
-    backgroundColor: colors.greenSoft,
-    borderColor: colors.success,
-  },
+  questDone: { backgroundColor: colors.greenSoft, borderColor: colors.success },
   checkbox: {
     width: 48,
     height: 48,
@@ -247,13 +361,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  checkboxDone: {
-    backgroundColor: colors.success,
-    borderColor: colors.successDark,
-  },
+  checkboxDone: { backgroundColor: colors.success, borderColor: colors.successDark },
   questTitle: { ...typography.h3, marginBottom: 6 },
   questTitleDone: { color: colors.textSecondary, textDecorationLine: "line-through" },
-  rewardRow: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  rewardRow: { flexDirection: "row", gap: spacing.xs, flexWrap: "wrap" },
+  catPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  catIcon: { fontSize: 13 },
+  catText: { fontWeight: "800", fontSize: 12 },
   rewardChip: {
     flexDirection: "row",
     alignItems: "center",

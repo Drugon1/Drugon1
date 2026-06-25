@@ -10,13 +10,18 @@ import { colors, radii, spacing, typography } from "@/src/theme";
 
 export default function ShareCardScreen() {
   const router = useRouter();
-  const { state } = useGame();
+  const { activeKid } = useGame();
   const cardRef = useRef<View>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
-  const { level, xpInLevel, xpToNext } = computeLevel(state.xp);
-  const completedToday = state.quests.filter((q) => !!q.completedAt).length;
+  const xp = activeKid?.xp ?? 0;
+  const coins = activeKid?.coins ?? 0;
+  const streak = activeKid?.streakCount ?? 0;
+  const progress = activeKid?.questProgress ?? {};
+  const { level, xpInLevel, xpToNext } = computeLevel(xp);
+  const completedToday = Object.keys(progress).length;
+  const kidName = activeKid?.name ?? "Hero";
 
   const handleShare = async () => {
     if (!cardRef.current) return;
@@ -35,7 +40,7 @@ export default function ShareCardScreen() {
         const blob: Blob = await new Promise((resolve, reject) => {
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png");
         });
-        const filename = `${state.kidName.replace(/\s+/g, "-").toLowerCase() || "hero"}-card.png`;
+        const filename = `${kidName.replace(/\s+/g, "-").toLowerCase() || "hero"}-card.png`;
         const file = new File([blob], filename, { type: "image/png" });
 
         // Try Web Share API first
@@ -44,8 +49,8 @@ export default function ShareCardScreen() {
           // @ts-ignore
           await navigator.share({
             files: [file],
-            title: `${state.kidName}'s Hero Card`,
-            text: `${state.kidName} is Level ${level} in Quest Quest! 🎮`,
+            title: `${kidName}'s Hero Card`,
+            text: `${kidName} is Level ${level} in Quest Quest! 🎮`,
           });
           setStatus("Shared! 🎉");
         } else {
@@ -102,22 +107,22 @@ export default function ShareCardScreen() {
           <View style={styles.cardInner}>
             <View style={styles.cardHeader}>
               <Text style={styles.brand}>⚔️ QUEST QUEST</Text>
-              <StreakBadge count={state.streakCount} compact />
+              <StreakBadge count={streak} compact />
             </View>
 
             <View style={styles.avatarWrap}>
-              <Text style={styles.avatarEmoji}>{avatarEmoji(state.avatar)}</Text>
+              <Text style={styles.avatarEmoji}>{avatarEmoji(activeKid?.avatar)}</Text>
             </View>
 
             <Text style={styles.heroName} numberOfLines={1}>
-              {state.kidName}
+              {kidName}
             </Text>
-            {state.avatar && <Text style={styles.heroClass}>The {avatarLabel(state.avatar)}</Text>}
+            {activeKid?.avatar && <Text style={styles.heroClass}>The {avatarLabel(activeKid.avatar)}</Text>}
 
             <View style={styles.statRow}>
               <Stat label="LEVEL" value={String(level)} accent={colors.purple} />
-              <Stat label="COINS" value={String(state.coins)} accent={colors.primary} />
-              <Stat label="STREAK" value={String(state.streakCount)} accent="#F97316" />
+              <Stat label="COINS" value={String(coins)} accent={colors.primary} />
+              <Stat label="STREAK" value={String(streak)} accent="#F97316" />
             </View>
 
             <View style={styles.xpBlock}>

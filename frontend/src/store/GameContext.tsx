@@ -9,7 +9,7 @@ export interface Quest {
   title: string;
   xp: number;
   coins: number;
-  completedAt: string | null; // ISO date string of last completion or null
+  categoryId: string;
 }
 
 export interface Reward {
@@ -24,22 +24,30 @@ export interface ClaimedReward {
   title: string;
   cost: number;
   claimedAt: string;
-  shown: boolean; // marked done by parent
+  shown: boolean;
+}
+
+export interface KidProfile {
+  id: string;
+  name: string;
+  avatar: AvatarKind;
+  xp: number;
+  coins: number;
+  streakCount: number;
+  lastStreakDate: string | null;
+  // Per-kid quest completion: questId -> last completedAt ISO. Cleared on daily reset.
+  questProgress: Record<string, string>;
+  claimed: ClaimedReward[];
 }
 
 export interface GameState {
   onboarded: boolean;
-  avatar: AvatarKind | null;
-  kidName: string;
-  xp: number;
-  coins: number;
+  kids: KidProfile[];
+  activeKidId: string | null;
   parentPin: string;
   lastResetDate: string; // YYYY-MM-DD
-  streakCount: number;
-  lastStreakDate: string | null; // YYYY-MM-DD of last day a quest was completed
   quests: Quest[];
   rewards: Reward[];
-  claimed: ClaimedReward[];
 }
 
 const STORAGE_KEY = "rpg_chores_state_v1";
@@ -57,22 +65,30 @@ const yesterday = (): string => {
 
 const newId = (): string => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-const defaultState = (): GameState => ({
-  onboarded: false,
-  avatar: null,
-  kidName: "Hero",
+const newKid = (name: string, avatar: AvatarKind): KidProfile => ({
+  id: newId(),
+  name: name.trim() || "Hero",
+  avatar,
   xp: 0,
   coins: 0,
-  parentPin: "1234",
-  lastResetDate: today(),
   streakCount: 0,
   lastStreakDate: null,
+  questProgress: {},
+  claimed: [],
+});
+
+const defaultState = (): GameState => ({
+  onboarded: false,
+  kids: [],
+  activeKidId: null,
+  parentPin: "1234",
+  lastResetDate: today(),
   quests: [
-    { id: newId(), title: "Make your bed", xp: 20, coins: 10, completedAt: null },
-    { id: newId(), title: "Brush your teeth", xp: 15, coins: 5, completedAt: null },
-    { id: newId(), title: "Put away your toys", xp: 25, coins: 15, completedAt: null },
-    { id: newId(), title: "Read for 15 minutes", xp: 30, coins: 20, completedAt: null },
-    { id: newId(), title: "Help set the table", xp: 20, coins: 10, completedAt: null },
+    { id: newId(), title: "Make your bed", xp: 20, coins: 10, categoryId: "bedroom" },
+    { id: newId(), title: "Brush your teeth", xp: 15, coins: 5, categoryId: "hygiene" },
+    { id: newId(), title: "Put away your toys", xp: 25, coins: 15, categoryId: "bedroom" },
+    { id: newId(), title: "Read for 15 minutes", xp: 30, coins: 20, categoryId: "learning" },
+    { id: newId(), title: "Help set the table", xp: 20, coins: 10, categoryId: "kitchen" },
   ],
   rewards: [
     { id: newId(), title: "30 mins of screen time", cost: 50 },
@@ -80,7 +96,6 @@ const defaultState = (): GameState => ({
     { id: newId(), title: "Choose Sunday's dinner", cost: 100 },
     { id: newId(), title: "Pick a movie night film", cost: 80 },
   ],
-  claimed: [],
 });
 
 // XP to advance from level L → L+1 = L * 100
@@ -96,14 +111,87 @@ export const computeLevel = (totalXp: number): { level: number; xpInLevel: numbe
   return { level, xpInLevel: remaining, xpToNext: xpForLevel(level) };
 };
 
+// Migrate legacy single-profile state to multi-kid shape.
+// Old shape had top-level: avatar, kidName, xp, coins, streakCount, lastStreakDate, claimed
+// and quest.completedAt for per-quest done state.
+const migrate = (raw: any): GameState => {
+  if (Array.isArray(raw.kids)) {
+    // Already new shape; just normalize defaults.
+    return {
+      onboarded: !!raw.onboarded,
+      kids: raw.kids.map((k: any) => ({
+        id: k.id ?? newId(),
+        name: k.name ?? "Hero",
+        avatar: k.avatar ?? "knight",
+        xp: k.xp ?? 0,
+        coins: k.coins ?? 0,
+        streakCount: k.streakCount ?? 0,
+        lastStreakDate: k.lastStreakDate ?? null,
+        questProgress: k.questProgress ?? {},
+        claimed: Array.isArray(k.claimed) ? k.claimed : [],
+      })),
+      activeKidId: raw.activeKidId ?? (raw.kids[0]?.id ?? null),
+      parentPin: raw.parentPin ?? "1234",
+      lastResetDate: raw.lastResetDate ?? today(),
+      quests: (raw.quests ?? []).map((q: any) => ({
+        id: q.id,
+        title: q.title,
+        xp: q.xp,
+        coins: q.coins,
+        categoryId: q.categoryId ?? "other",
+      })),
+      rewards: raw.rewards ?? [],
+    };
+  }
+
+  // Legacy migration
+  const questProgress: Record<string, string> = {};
+  const legacyQuests: Quest[] = (raw.quests ?? []).map((q: any) => {
+    if (q.completedAt) questProgress[q.id] = q.completedAt;
+    return {
+      id: q.id,
+      title: q.title,
+      xp: q.xp,
+      coins: q.coins,
+      categoryId: q.categoryId ?? "other",
+    };
+  });
+  const firstKid: KidProfile | null = raw.avatar
+    ? {
+        id: newId(),
+        name: raw.kidName ?? "Hero",
+        avatar: raw.avatar,
+        xp: raw.xp ?? 0,
+        coins: raw.coins ?? 0,
+        streakCount: raw.streakCount ?? 0,
+        lastStreakDate: raw.lastStreakDate ?? null,
+        questProgress,
+        claimed: Array.isArray(raw.claimed) ? raw.claimed : [],
+      }
+    : null;
+  return {
+    onboarded: !!raw.onboarded && !!firstKid,
+    kids: firstKid ? [firstKid] : [],
+    activeKidId: firstKid?.id ?? null,
+    parentPin: raw.parentPin ?? "1234",
+    lastResetDate: raw.lastResetDate ?? today(),
+    quests: legacyQuests.length ? legacyQuests : defaultState().quests,
+    rewards: Array.isArray(raw.rewards) && raw.rewards.length ? raw.rewards : defaultState().rewards,
+  };
+};
+
 interface GameContextValue {
   state: GameState;
+  activeKid: KidProfile | null;
   ready: boolean;
-  // onboarding
-  completeOnboarding: (avatar: AvatarKind, kidName: string) => void;
+  // onboarding & kids
+  completeOnboarding: (avatar: AvatarKind, name: string) => void;
+  addKid: (name: string, avatar: AvatarKind) => string; // returns new kid id
+  removeKid: (id: string) => void;
+  setActiveKid: (id: string) => void;
   // quests
   completeQuest: (questId: string) => { leveledUp: boolean; newLevel: number } | null;
-  addQuest: (q: Omit<Quest, "id" | "completedAt">) => void;
+  addQuest: (q: Omit<Quest, "id">) => void;
   updateQuest: (id: string, patch: Partial<Omit<Quest, "id">>) => void;
   deleteQuest: (id: string) => void;
   resetQuests: () => void;
@@ -115,7 +203,6 @@ interface GameContextValue {
   markClaimShown: (claimId: string) => void;
   // parent
   setParentPin: (pin: string) => void;
-  // dev
   resetAll: () => void;
 }
 
@@ -132,18 +219,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const raw = await storage.getItem<string>(STORAGE_KEY, "");
       if (raw) {
         try {
-          const parsed = JSON.parse(raw) as GameState;
-          // Backward-compat defaults for fields added later
-          if (parsed.streakCount == null) parsed.streakCount = 0;
-          if (parsed.lastStreakDate === undefined) parsed.lastStreakDate = null;
-          // Daily reset check
-          if (parsed.lastResetDate !== today()) {
-            parsed.quests = parsed.quests.map((q) => ({ ...q, completedAt: null }));
-            parsed.lastResetDate = today();
+          const parsed = JSON.parse(raw);
+          const migrated = migrate(parsed);
+          // Daily reset: clear questProgress for all kids
+          if (migrated.lastResetDate !== today()) {
+            migrated.kids = migrated.kids.map((k) => ({ ...k, questProgress: {} }));
+            migrated.lastResetDate = today();
           }
-          setState(parsed);
+          setState(migrated);
         } catch {
-          // ignore corrupted state
+          // ignore
         }
       }
       hydrated.current = true;
@@ -157,50 +242,78 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
-  const completeOnboarding = useCallback((avatar: AvatarKind, kidName: string) => {
-    setState((s) => ({ ...s, onboarded: true, avatar, kidName: kidName.trim() || "Hero" }));
+  const activeKid: KidProfile | null = useMemo(() => {
+    return state.kids.find((k) => k.id === state.activeKidId) ?? state.kids[0] ?? null;
+  }, [state.kids, state.activeKidId]);
+
+  const completeOnboarding = useCallback((avatar: AvatarKind, name: string) => {
+    setState((s) => {
+      const kid = newKid(name, avatar);
+      return { ...s, onboarded: true, kids: [kid], activeKidId: kid.id };
+    });
+  }, []);
+
+  const addKid = useCallback((name: string, avatar: AvatarKind): string => {
+    const kid = newKid(name, avatar);
+    setState((s) => ({ ...s, kids: [...s.kids, kid], activeKidId: s.activeKidId ?? kid.id }));
+    return kid.id;
+  }, []);
+
+  const removeKid = useCallback((id: string) => {
+    setState((s) => {
+      const kids = s.kids.filter((k) => k.id !== id);
+      const activeKidId = s.activeKidId === id ? (kids[0]?.id ?? null) : s.activeKidId;
+      return { ...s, kids, activeKidId };
+    });
+  }, []);
+
+  const setActiveKid = useCallback((id: string) => {
+    setState((s) => ({ ...s, activeKidId: id }));
   }, []);
 
   const completeQuest = useCallback(
     (questId: string): { leveledUp: boolean; newLevel: number } | null => {
       let result: { leveledUp: boolean; newLevel: number } | null = null;
       setState((s) => {
+        const kidIdx = s.kids.findIndex((k) => k.id === (s.activeKidId ?? s.kids[0]?.id));
+        if (kidIdx < 0) return s;
+        const kid = s.kids[kidIdx];
         const q = s.quests.find((x) => x.id === questId);
-        if (!q || q.completedAt) return s;
-        const prevLevel = computeLevel(s.xp).level;
-        const newXp = s.xp + q.xp;
+        if (!q || kid.questProgress[questId]) return s;
+
+        const prevLevel = computeLevel(kid.xp).level;
+        const newXp = kid.xp + q.xp;
         const newLevel = computeLevel(newXp).level;
         result = { leveledUp: newLevel > prevLevel, newLevel };
 
-        // Streak update: if this is the first quest completed today, bump or reset streak
+        // Streak update
         const t = today();
-        let streakCount = s.streakCount;
-        let lastStreakDate = s.lastStreakDate;
+        let streakCount = kid.streakCount;
+        let lastStreakDate = kid.lastStreakDate;
         if (lastStreakDate !== t) {
-          if (lastStreakDate === yesterday()) {
-            streakCount = streakCount + 1;
-          } else {
-            streakCount = 1;
-          }
+          streakCount = lastStreakDate === yesterday() ? streakCount + 1 : 1;
           lastStreakDate = t;
         }
 
-        return {
-          ...s,
+        const updatedKid: KidProfile = {
+          ...kid,
           xp: newXp,
-          coins: s.coins + q.coins,
+          coins: kid.coins + q.coins,
           streakCount,
           lastStreakDate,
-          quests: s.quests.map((x) => (x.id === questId ? { ...x, completedAt: new Date().toISOString() } : x)),
+          questProgress: { ...kid.questProgress, [questId]: new Date().toISOString() },
         };
+        const kids = [...s.kids];
+        kids[kidIdx] = updatedKid;
+        return { ...s, kids };
       });
       return result;
     },
     []
   );
 
-  const addQuest = useCallback((q: Omit<Quest, "id" | "completedAt">) => {
-    setState((s) => ({ ...s, quests: [...s.quests, { ...q, id: newId(), completedAt: null }] }));
+  const addQuest = useCallback((q: Omit<Quest, "id">) => {
+    setState((s) => ({ ...s, quests: [...s.quests, { ...q, id: newId() }] }));
   }, []);
 
   const updateQuest = useCallback((id: string, patch: Partial<Omit<Quest, "id">>) => {
@@ -208,11 +321,25 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const deleteQuest = useCallback((id: string) => {
-    setState((s) => ({ ...s, quests: s.quests.filter((q) => q.id !== id) }));
+    setState((s) => ({
+      ...s,
+      quests: s.quests.filter((q) => q.id !== id),
+      // Also clear progress references to this quest across all kids
+      kids: s.kids.map((k) => {
+        if (!k.questProgress[id]) return k;
+        const next = { ...k.questProgress };
+        delete next[id];
+        return { ...k, questProgress: next };
+      }),
+    }));
   }, []);
 
   const resetQuests = useCallback(() => {
-    setState((s) => ({ ...s, quests: s.quests.map((q) => ({ ...q, completedAt: null })), lastResetDate: today() }));
+    setState((s) => ({
+      ...s,
+      kids: s.kids.map((k) => ({ ...k, questProgress: {} })),
+      lastResetDate: today(),
+    }));
   }, []);
 
   const addReward = useCallback((r: Omit<Reward, "id">) => {
@@ -230,8 +357,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const buyReward = useCallback((rewardId: string): boolean => {
     let ok = false;
     setState((s) => {
+      const kidIdx = s.kids.findIndex((k) => k.id === (s.activeKidId ?? s.kids[0]?.id));
+      if (kidIdx < 0) return s;
+      const kid = s.kids[kidIdx];
       const r = s.rewards.find((x) => x.id === rewardId);
-      if (!r || s.coins < r.cost) return s;
+      if (!r || kid.coins < r.cost) return s;
       ok = true;
       const claim: ClaimedReward = {
         id: newId(),
@@ -241,7 +371,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         claimedAt: new Date().toISOString(),
         shown: false,
       };
-      return { ...s, coins: s.coins - r.cost, claimed: [claim, ...s.claimed] };
+      const updatedKid: KidProfile = {
+        ...kid,
+        coins: kid.coins - r.cost,
+        claimed: [claim, ...kid.claimed],
+      };
+      const kids = [...s.kids];
+      kids[kidIdx] = updatedKid;
+      return { ...s, kids };
     });
     return ok;
   }, []);
@@ -249,7 +386,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markClaimShown = useCallback((claimId: string) => {
     setState((s) => ({
       ...s,
-      claimed: s.claimed.map((c) => (c.id === claimId ? { ...c, shown: true } : c)),
+      kids: s.kids.map((k) => ({
+        ...k,
+        claimed: k.claimed.map((c) => (c.id === claimId ? { ...c, shown: true } : c)),
+      })),
     }));
   }, []);
 
@@ -264,8 +404,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const value = useMemo<GameContextValue>(
     () => ({
       state,
+      activeKid,
       ready,
       completeOnboarding,
+      addKid,
+      removeKid,
+      setActiveKid,
       completeQuest,
       addQuest,
       updateQuest,
@@ -281,8 +425,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     [
       state,
+      activeKid,
       ready,
       completeOnboarding,
+      addKid,
+      removeKid,
+      setActiveKid,
       completeQuest,
       addQuest,
       updateQuest,
@@ -307,7 +455,7 @@ export const useGame = (): GameContextValue => {
   return ctx;
 };
 
-export const avatarEmoji = (a: AvatarKind | null): string => {
+export const avatarEmoji = (a: AvatarKind | null | undefined): string => {
   if (a === "knight") return "⚔️";
   if (a === "wizard") return "🧙";
   if (a === "fairy") return "🧚";
